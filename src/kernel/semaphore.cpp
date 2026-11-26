@@ -5,6 +5,7 @@
 #include "common/stringUtils.h"
 #include "common/threads.h"
 #include "common/timer.h"
+#include "kernel/waitMonitor.h"
 #include "libs/errno.h"
 #include "libs/libs.h"
 
@@ -211,6 +212,8 @@ KernelSemaPrivate::Result KernelSemaPrivate::Wait(int need_count, uint32_t* ptr_
 	waiter.priority   = (m_fifo_order ? 0 : Libs::LibKernel::PthreadGetCurrentPriorityForKernel());
 	waiter.need_count = need_count;
 	AddWaiter(&waiter);
+
+	const WaitMonitor::Scope monitor("semaphore", m_name);
 
 	while (!waiter.ready) {
 		if ((elapsed >= micros && !infinitely)) {

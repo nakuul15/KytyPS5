@@ -7,6 +7,7 @@
 #include "common/threads.h"
 #include "common/timer.h"
 #include "kernel/descriptors.h"
+#include "kernel/waitMonitor.h"
 #include "libs/errno.h"
 #include "libs/libs.h"
 
@@ -176,11 +177,21 @@ int KernelEqueuePrivate::WaitForEvents(KernelEvent* ev, int num, uint32_t micros
 	uint32_t      elapsed = 0;
 	Common::Timer t;
 
+	// Registered with the wait monitor only once this call actually has to block.
+	struct MonitorGuard {
+		uint64_t token = 0;
+		~MonitorGuard() { WaitMonitor::End(token); }
+	} monitor;
+
 	for (;;) {
 		int ret = GetTriggeredEvents(ev, num);
 
 		if (ret != 0 || (elapsed >= micros && micros != 0)) {
 			return ret;
+		}
+
+		if (monitor.token == 0 && WaitMonitor::IsEnabled()) {
+			monitor.token = WaitMonitor::Begin("event queue", m_name);
 		}
 
 		uint32_t   timer_wait = 0;

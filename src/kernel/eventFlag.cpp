@@ -3,10 +3,12 @@
 #include "common/logging/log.h"
 #include "common/threads.h"
 #include "common/timer.h"
+#include "kernel/waitMonitor.h"
 #include "libs/errno.h"
 #include "libs/libs.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -143,6 +145,12 @@ int KernelEventFlagPrivate::Wait(uint64_t bits, uint32_t mode, uint64_t* result,
 
 	const uint64_t start    = Common::SteadyNs();
 	const uint64_t deadline = (timeout != nullptr ? TickDeadline(start, *timeout) : UINT64_MAX);
+	char           monitor_name[64] = {};
+	if (WaitMonitor::IsEnabled()) {
+		std::snprintf(monitor_name, sizeof(monitor_name), "eventflag@%p bits=0x%llx",
+		              static_cast<void*>(this), static_cast<unsigned long long>(bits));
+	}
+	const WaitMonitor::Scope monitor("event flag", monitor_name);
 	for (uint64_t now = start; !waiter.released && now < deadline; now = Common::SteadyNs()) {
 		if (timeout == nullptr) {
 			waiter.cond_var.Wait(&m_mutex);
