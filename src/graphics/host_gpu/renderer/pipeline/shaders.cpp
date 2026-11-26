@@ -1,6 +1,7 @@
 #include "common/assert.h"
 #include "common/common.h"
 #include "common/profiler.h"
+#include "common/timer.h"
 #include "gpu_blit_shaders/gpu_mesh_indirect_spv.h"
 #include "graphics/guest_gpu/gpu_defs.h"
 #include "graphics/host_gpu/graphicContext.h"
@@ -15,6 +16,7 @@
 #include "graphics/shader/recompiler/ir/ShaderIR.h"
 #include "graphics/shader/rectListShader.h"
 #include "graphics/shader/shader.h"
+#include "kernel/waitMonitor.h"
 
 #include <algorithm>
 #include <array>
@@ -412,9 +414,17 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	pipeline_info.pDynamicState       = &dynamic_state;
 	pipeline_info.layout              = pipeline.pipeline_layout;
 
+	const uint64_t pipeline_start =
+	    LibKernel::WaitMonitor::IsEnabled() ? Common::SteadyNs() : 0;
 	const auto result = graphics.device.createGraphicsPipelines(driver_cache, 1, &pipeline_info,
 	                                                            nullptr, &pipeline.pipeline);
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
+	if (pipeline_start != 0) {
+		if (const auto elapsed = Common::SteadyNs() - pipeline_start;
+		    LibKernel::WaitMonitor::ShouldReportSlow(elapsed)) {
+			LibKernel::WaitMonitor::ReportSlow("pipeline compile", "graphics", elapsed);
+		}
+	}
 
 	graphics.device.destroyShaderModule(tess_control_shader_module, nullptr);
 	graphics.device.destroyShaderModule(tess_eval_shader_module, nullptr);
@@ -448,9 +458,17 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	info.stage  = comp_shader_stage_info;
 	info.layout = pipeline.pipeline_layout;
 
+	const uint64_t pipeline_start =
+	    LibKernel::WaitMonitor::IsEnabled() ? Common::SteadyNs() : 0;
 	const auto result =
 	    graphics.device.createComputePipelines(driver_cache, 1, &info, nullptr, &pipeline.pipeline);
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
+	if (pipeline_start != 0) {
+		if (const auto elapsed = Common::SteadyNs() - pipeline_start;
+		    LibKernel::WaitMonitor::ShouldReportSlow(elapsed)) {
+			LibKernel::WaitMonitor::ReportSlow("pipeline compile", "compute", elapsed);
+		}
+	}
 }
 
 } // namespace Libs::Graphics

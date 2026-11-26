@@ -29,6 +29,7 @@ struct State {
 	std::unordered_map<uint64_t, Entry> entries;
 	std::atomic<uint64_t>               next_token {1};
 	uint64_t                            threshold_ns = 500ull * 1000ull * 1000ull;
+	uint64_t                            slow_ns      = 100ull * 1000ull * 1000ull;
 	std::once_flag                      thread_started;
 };
 
@@ -88,6 +89,15 @@ void StartMonitor() {
 			s.threshold_ns = static_cast<uint64_t>(v) * 1000ull * 1000ull;
 		}
 	}
+	if (const char* ms = std::getenv("KYTY_WAIT_MONITOR_SLOW_MS"); ms != nullptr) {
+		const long v = std::strtol(ms, nullptr, 10);
+		if (v > 0) {
+			s.slow_ns = static_cast<uint64_t>(v) * 1000ull * 1000ull;
+		}
+	}
+	std::printf("[WaitMonitor] slow disk reads and shader/pipeline compiles reported above %" PRIu64
+	            " ms\n",
+	            s.slow_ns / 1000000ull);
 	std::printf("[WaitMonitor] enabled, reporting guest waits blocked longer than %" PRIu64 " ms\n",
 	            s.threshold_ns / 1000000ull);
 	std::fflush(stdout);
@@ -135,6 +145,21 @@ void End(uint64_t token) {
 		std::fflush(stdout);
 	}
 	s.entries.erase(it);
+}
+
+bool ShouldReportSlow(uint64_t elapsed_ns) {
+	if (!IsEnabled()) {
+		return false;
+	}
+	auto& s = GetState();
+	std::call_once(s.thread_started, StartMonitor);
+	return elapsed_ns >= s.slow_ns;
+}
+
+void ReportSlow(const char* kind, const std::string& detail, uint64_t elapsed_ns) {
+	std::printf("[WaitMonitor] SLOW %s %s: %.0f ms\n", kind, detail.c_str(),
+	            static_cast<double>(elapsed_ns) / 1.0e6);
+	std::fflush(stdout);
 }
 
 void DumpInProgress(const char* reason) {

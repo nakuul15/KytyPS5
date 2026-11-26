@@ -3,9 +3,11 @@
 #include "common/file.h"
 #include "common/logging/log.h"
 #include "common/stringUtils.h"
+#include "common/timer.h"
 #include "kernel/eventQueue.h"
 #include "kernel/fileSystem.h"
 #include "kernel/memory.h"
+#include "kernel/waitMonitor.h"
 #include "libs/errno.h"
 #include "libs/libs.h"
 #include "loader/symbolDatabase.h"
@@ -1026,9 +1028,21 @@ static int ExecuteCommand(const CommandBufferState::Command& entry) {
 			return LibKernel::KERNEL_ERROR_ENOENT;
 		}
 
-		uint64_t bytes_read = 0;
-		auto     result = ReadHostFileToGuest(host_path, command.file_offset, command.destination,
-		                                      command.size, &bytes_read);
+		uint64_t       bytes_read = 0;
+		const uint64_t read_start =
+		    LibKernel::WaitMonitor::IsEnabled() ? Common::SteadyNs() : 0;
+		auto result = ReadHostFileToGuest(host_path, command.file_offset, command.destination,
+		                                  command.size, &bytes_read);
+		if (read_start != 0) {
+			if (const auto elapsed = Common::SteadyNs() - read_start;
+			    LibKernel::WaitMonitor::ShouldReportSlow(elapsed)) {
+				LibKernel::WaitMonitor::ReportSlow(
+				    "disk read (APR)",
+				    fmt::format("{} offset=0x{:x} size=0x{:x}", Common::PathToString(host_path),
+				                command.file_offset, command.size),
+				    elapsed);
+			}
+		}
 		static std::atomic<uint32_t> s_logged_dlc_reads {0};
 		if (host_path.filename() == "re_dlc_000.pak" && s_logged_dlc_reads.fetch_add(1) < 32) {
 			LOGF("\tAPR read dlc: id=0x%08" PRIx32 ", offset=0x%016" PRIx64 ", size=0x%016" PRIx64
